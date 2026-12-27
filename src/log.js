@@ -12,7 +12,11 @@ const _BOLD = _NO_COLOR ? "" : `\x1b[1m`;
 
 function _tag(color, tag) { return `${color}${_BOLD}[${tag}]${_R}`; }
 
+let _beforeLog = null;
+export function setBeforeLog(fn) { _beforeLog = fn; }
+
 const _clearLine = () => {
+  if (typeof _beforeLog === "function") _beforeLog();
   if (process.stdout.isTTY && !process.env.NO_COLOR) process.stdout.write("\r\x1b[2K");
 };
 

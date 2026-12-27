@@ -289,7 +289,8 @@ async function _loop(bot, state) {
         const key = `${_wibDay(now.getTime())} ${t}`;
         if (!state.sent.has(key)) {
           state.sent.add(key);
-          try { await _send(bot, state); } catch (e) { log.error("scheduler", `pengiriman gagal: ${e}`); }
+          log.info("scheduler", `jadwal ${t} WIB (susulan ${diffMin} menit), mulai kirim otomatis`);
+          try { await _send(bot, state, { includeStreakTargets: true }); } catch (e) { log.error("scheduler", `pengiriman gagal: ${e}`); }
         }
       }
     }
@@ -458,8 +459,15 @@ async function _deliver(bot, target, convId, videos, opts = {}) {
   }
 }
 
-async function _send(bot, state) {
-  const targets = _targets(bot);
+async function _send(bot, state, opts = {}) {
+  const consent = _targets(bot);
+  const extra = opts.includeStreakTargets ? loadStreakTargets().filter((t) => !t.group) : [];
+  const seen = new Set(consent.map((t) => t.uid));
+  const targets = [...consent];
+  for (const t of extra) {
+    if (!seen.has(t.uid)) { seen.add(t.uid); targets.push({ uid: t.uid, username: t.label }); }
+  }
+  log.info("scheduler", `mulai kirim ke ${targets.length} penerima (${consent.length} consent, ${targets.length - consent.length} target streak)`);
   const videos = _videos();
   let conversations;
   if (typeof bot.getConversations === "function" && targets.some(t => !t.uid.includes(":"))) {
@@ -477,14 +485,14 @@ async function _send(bot, state) {
     try {
       convId = await _resolveConvId(bot, id, conversations, state);
       if (!convId) throw new Error("conversation id tidak ditemukan");
-      const result = await _deliver(bot, target, convId, videos);
+      const result = await _deliver(bot, target, convId, videos, { label: target.username || id });
       if (result.ok) summary.delivered++;
-      else if (result.unconfirmed) summary.unconfirmed.push(id);
-      else if (result.skipped) summary.skipped.push(id);
-      else summary.failed.push(id);
+      else if (result.unconfirmed) summary.unconfirmed.push(target.username || id);
+      else if (result.skipped) summary.skipped.push(target.username || id);
+      else summary.failed.push(target.username || id);
     } catch (e) {
-      summary.failed.push(id);
-      log.error("scheduler", `gagal ${convId || id}: ${e.message || e}`);
+      summary.failed.push(target.username || id);
+      log.error("scheduler", `gagal ${target.username || convId || id}: ${e.message || e}`);
     }
   }
 

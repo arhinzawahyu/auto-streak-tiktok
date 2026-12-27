@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as log from "./log.js";
 import { listSessions, readCookies, writeCookies, sessionDbPath, SESSION_DIR } from "./sessions.js";
+import { lookupMany } from "./profile_lookup.js";
 import { StreakTiktokClient } from "./client.js";
 import { browserLogin } from "./browser_login.js";
 import { DEFAULTS, readSettings, writeSettings } from "./settings.js";
@@ -20,28 +21,9 @@ function _input(hooks = {}) {
   rl.on("close", () => { if (waiting) { const done = waiting; waiting = null; done(null); } });
   const next = async () => {
     if (buffered.length) return buffered.shift();
-    hooks.onPause?.();
-    const line = await new Promise((r) => { waiting = r; });
-    hooks.onResume?.();
-    return line;
+    return await new Promise((r) => { waiting = r; });
   };
   return { rl, next, ask: async (q) => { if (q) process.stdout.write(q); return next(); } };
-}
-
-function _startIdleAnimation() {
-  if (!process.stdout.isTTY || process.env.NO_COLOR) return { pause() {}, resume() {}, stop() {} };
-  const SPIN = ["|", "/", "-", "\\"];
-  const BAR = ["[=         ]", "[==        ]", "[===       ]", "[====      ]", "[=====     ]", "[======    ]", "[=======   ]", "[========  ]", "[========= ]", "[==========]"];
-  let i = 0, paused = true, timer = null;
-  const draw = () => {
-    const line = `  ${SPIN[i % SPIN.length]}  ${BAR[i % BAR.length]}  API STREAK BOT  ~  menunggu perintah...`;
-    process.stdout.write(`\r\x1b[2K${line}`);
-    i++;
-  };
-  const start = () => { if (!timer && !paused) timer = setInterval(draw, 220); };
-  const pause = () => { paused = true; if (timer) { clearInterval(timer); timer = null; } process.stdout.write("\r\x1b[2K"); };
-  const resume = () => { paused = false; start(); };
-  return { pause, resume, stop: pause };
 }
 
 const _parseTimes = (v) => String(v || "").split(",").map((t) => t.trim()).filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
@@ -49,7 +31,20 @@ const _settingsText = (s) => {
   const v = { ...DEFAULTS, ...readSettings(s) };
   return v.times.join(", ");
 };
-const COMMANDS = "commands: login [name] | list | start [username] | close [username] | remove <username> | settings [username] [HH:MM] | jam [HH:MM] | stop";
+const COMMANDS = [
+  "Perintah konsol:",
+  "  login [nama]                 login QR",
+  "  list                         lihat sesi",
+  "  start [username]             jalankan sesi",
+  "  close [username]             tutup sesi",
+  "  remove <username>            hapus sesi",
+  "  settings [username] [HH:MM]  atur jadwal WIB",
+  "  jam [HH:MM]                  alias cepat jadwal",
+  "  cari @nama1 @nama2 ...       cek profil secara massal",
+  "  help                         tampilkan bantuan",
+  "  stop                         hentikan bot",
+].join("\n");
+const _showHelp = () => { for (const line of COMMANDS.split("\n")) log.info("auto-streak-tiktok", line); };
 
 async function _runAll() {
   const bots = {};
@@ -119,14 +114,12 @@ async function _runAll() {
     for (const s of sessions) _start(s);
   }
 
-  const idle = _startIdleAnimation();
-  const { rl, next, ask } = _input({ onPause: () => idle.pause(), onResume: () => idle.resume() });
-  log.info("auto-streak-tiktok", COMMANDS);
-  idle.resume();
+  const { rl, next, ask } = _input();
+  _showHelp();
 
   let stopping = false;
   while (true) {
-    const line = await next();
+      const line = await next();
     if (line === null) break;
     const [cmd, ...rest] = line.trim().split(/\s+/);
     const c = (cmd || "").toLowerCase();
@@ -176,16 +169,33 @@ async function _runAll() {
       if (!t.length) { log.warn("auto-streak-tiktok", "format jam salah, gunakan HH:MM misal 10:00"); continue; }
       writeSettings(target, { ...readSettings(target), times: t });
       log.ok("auto-streak-tiktok", `jadwal ${target} diset ke ${t[0]} WIB`);
+    } else if (c === "cari" || c === "lookup") {
+      const names = rest.flatMap((x) => String(x).split(",")).map((x) => x.trim()).filter(Boolean);
+      if (!names.length) { log.warn("auto-streak-tiktok", "usage: cari @nama1 @nama2 ..."); continue; }
+      const activeSession = Object.keys(botInstances).find((n) => !_done.has(n)) || listSessions()[0] || null;
+      log.info("auto-streak-tiktok", `mencari ${names.length} profil...`);
+      const results = await lookupMany(names, activeSession);
+      let found = 0;
+      for (const r of results) {
+        if (r.found) {
+          found++;
+          log.ok("auto-streak-tiktok", `  @${r.username} | ${r.nickname || "-"} | UID ${r.uid}`);
+        } else {
+          log.warn("auto-streak-tiktok", `  @${r.username} | tidak ditemukan (${r.reason})`);
+        }
+      }
+      log.info("auto-streak-tiktok", `selesai: ${found} ditemukan, ${results.length - found} tidak ditemukan`);
+    } else if (c === "help") {
+      _showHelp();
     } else if (c === "stop") {
-      idle.stop();
       stopping = true;
       for (const name of Object.keys(bots)) botInstances[name]?.stop();
       break;
     } else if (c) {
-      log.info("auto-streak-tiktok", COMMANDS);
+      log.warn("auto-streak-tiktok", `perintah tidak dikenal: ${c}`);
+      _showHelp();
     }
   }
-  idle.stop();
   rl.close();
   if (stopping) process.exit(0);
 }
