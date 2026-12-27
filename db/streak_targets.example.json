@@ -1,0 +1,6 @@
+{
+  "targets": [
+    { "uid": "0000000000000000001", "username": "username_contoh" },
+    { "uid": "0000000000000000002", "username": "username_contoh_2" }
+  ]
+}
