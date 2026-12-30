@@ -460,10 +460,14 @@ async function _deliver(bot, target, convId, videos, opts = {}) {
   if (video) {
     let detail = null;
     let lastErr = null;
-    try {
-      detail = await _validDetail(bot, video.id);
-    } catch (e) {
-      lastErr = e;
+    for (let m = 1; m <= 2; m++) {
+      try {
+        detail = await _validDetail(bot, video.id);
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (m < 2) await _sleep(1500);
+      }
     }
     if (detail) {
       for (let attempt = 1; attempt <= 2; attempt++) {

@@ -9,6 +9,10 @@ import { browserLogin } from "./browser_login.js";
 import { DEFAULTS, readSettings, writeSettings } from "./settings.js";
 import { _sendStreak } from "./plugins/scheduler.js";
 
+process.on("unhandledRejection", (e) => {
+  log.warn("auto-streak-tiktok", `error tidak tertangani: ${e?.message || e}`);
+});
+
 console.clear();
 
 function _input(hooks = {}) {
