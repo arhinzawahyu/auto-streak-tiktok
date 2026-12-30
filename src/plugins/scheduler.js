@@ -279,11 +279,19 @@ async function _loop(bot, state) {
       lastSync = Date.now();
       await _sync(bot).catch((e) => log.error("scheduler", `sinkronisasi: ${e.message || e}`));
     }
-    if (Date.now() - lastVerify > 3 * 60 * 60 * 1000) {
+    const verifyHours = Number(_cfg(bot).verifyHours ?? 3);
+    if (verifyHours > 0 && Date.now() - lastVerify > verifyHours * 60 * 60 * 1000) {
       lastVerify = Date.now();
       try {
         const convs = typeof bot.getConversations === "function" ? await bot.getConversations() : [];
-        log.ok("verifikasi", `sesi aktif, ${convs.length} percakapan terbaca`);
+        const expected = new Set(_targets(bot).map((t) => t.uid));
+        for (const t of loadStreakTargets()) if (!t.group) expected.add(t.uid);
+        const db = _db(bot);
+        const sent = db
+          ? db.prepare("SELECT COUNT(DISTINCT uid) c FROM sent WHERE date(ts / 1000, 'unixepoch', '+7 hours') = ?").get(_wibDay()).c
+          : 0;
+        if (sent >= expected.size) log.ok("verifikasi", `sesi aktif, streak hari ini terkirim ke ${sent}/${expected.size} target`);
+        else log.warn("verifikasi", `sesi aktif, streak hari ini baru ${sent}/${expected.size} target`);
       } catch (e) {
         log.warn("verifikasi", `sesi bermasalah: ${e.message || e}`);
       }

@@ -29,9 +29,14 @@ function _input(hooks = {}) {
 
 const _parseTimes = (v) => String(v || "").split(",").map((t) => t.trim()).filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
 const _wibClock = () => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date());
+const _verifyHours = (s) => {
+  const v = Number(Object.assign({ ...DEFAULTS }, readSettings(s)).verifyHours ?? 3);
+  return v > 0 ? v : 0;
+};
 const _settingsText = (s) => {
   const v = { ...DEFAULTS, ...readSettings(s) };
-  return v.times.join(", ");
+  const vh = _verifyHours(s);
+  return `${v.times.join(", ") || "-"} WIB | verifikasi ${vh > 0 ? `tiap ${vh} jam` : "nonaktif"}`;
 };
 const COMMANDS = [
   "Perintah konsol:",
@@ -43,6 +48,7 @@ const COMMANDS = [
   "  settings [username] [HH:MM]  atur jadwal WIB",
   "  jam [HH:MM]                  alias cepat jadwal",
   "  cek                          lihat jam sekarang dan jadwal",
+  "  verifikasi [jam]             atur pengecekan otomatis (0 = mati)",
   "  streak                       kirim manual ke semua target sekarang",
   "  cari @nama1 @nama2 ...       cek profil secara massal",
   "  help                         tampilkan bantuan",
@@ -157,7 +163,23 @@ async function _runAll() {
       const sessionsNow = listSessions();
       log.info("auto-streak-tiktok", `jam sekarang: ${_wibClock()} WIB`);
       if (!sessionsNow.length) log.warn("auto-streak-tiktok", "belum ada sesi");
-      for (const s of sessionsNow) log.info("auto-streak-tiktok", `  ${s}: jadwal ${_settingsText(s)} WIB`);
+      for (const s of sessionsNow) log.info("auto-streak-tiktok", `  ${s}: ${_settingsText(s)}`);
+    } else if (c === "verifikasi" || (c === "settings" && String(rest[0] || "").toLowerCase() === "verifikasi")) {
+      const args = c === "verifikasi" ? rest : rest.slice(1);
+      let [target, jam] = args;
+      const sessionsNow = listSessions();
+      if (target && jam === undefined && sessionsNow.length === 1) { jam = target; target = sessionsNow[0]; }
+      if (!target) target = sessionsNow[0];
+      if (!target || !sessionsNow.includes(target)) { log.warn("auto-streak-tiktok", "sesi tidak ditemukan"); continue; }
+      if (jam === undefined) {
+        const vh = _verifyHours(target);
+        log.info("auto-streak-tiktok", `verifikasi ${target}: ${vh > 0 ? `tiap ${vh} jam` : "nonaktif"}`);
+        continue;
+      }
+      const hours = Number(String(jam).replace(",", "."));
+      if (!Number.isFinite(hours) || hours < 0) { log.warn("auto-streak-tiktok", "contoh: verifikasi 2 (tiap 2 jam) atau verifikasi 0 (mati)"); continue; }
+      writeSettings(target, { ...readSettings(target), verifyHours: hours });
+      log.ok("auto-streak-tiktok", hours > 0 ? `verifikasi ${target} diset tiap ${hours} jam` : `verifikasi ${target} dinonaktifkan`);
     } else if (c === "settings" || c === "jam") {
       let [target, times] = rest;
       // dukung `settings 10:00` jika hanya ada satu sesi
@@ -169,12 +191,12 @@ async function _runAll() {
         const sessionsNow = listSessions();
         log.info("auto-streak-tiktok", `jam sekarang: ${_wibClock()} WIB`);
         if (!sessionsNow.length) log.warn("auto-streak-tiktok", "belum ada sesi");
-        for (const s of sessionsNow) log.info("auto-streak-tiktok", `  ${s}: ${_settingsText(s)} WIB`);
+        for (const s of sessionsNow) log.info("auto-streak-tiktok", `  ${s}: ${_settingsText(s)}`);
         log.info("auto-streak-tiktok", "contoh: settings 10:00   atau   settings <username> 10:00");
         continue;
       }
       if (!listSessions().includes(target)) { log.warn("auto-streak-tiktok", `session not found: ${target}`); continue; }
-      if (!times) { log.info("auto-streak-tiktok", `${target}: ${_settingsText(target)} WIB`); continue; }
+      if (!times) { log.info("auto-streak-tiktok", `${target}: ${_settingsText(target)}`); continue; }
       const t = _parseTimes(times);
       if (!t.length) { log.warn("auto-streak-tiktok", "format jam salah, gunakan HH:MM misal 10:00"); continue; }
       writeSettings(target, { ...readSettings(target), times: t });
