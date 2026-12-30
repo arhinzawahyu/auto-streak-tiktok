@@ -275,6 +275,65 @@ async function _sync(bot) {
   }
 }
 
+export async function _checkStreak(bot, state = bot?.[STATE], opts = {}) {
+  const { force = false, tag = "verifikasi" } = opts;
+  if (!bot) return { error: "sesi tidak tersedia" };
+  state ||= (bot[STATE] = { started: false, sent: new Set(), usernames: null });
+  try {
+    const convs = typeof bot.getConversations === "function" ? await bot.getConversations() : [];
+    const expected = new Map();
+    for (const t of _targets(bot)) expected.set(t.uid, t.username || t.uid);
+    for (const t of loadStreakTargets()) if (!t.group) expected.set(t.uid, t.label || t.uid);
+    const db = _db(bot);
+    const sentRows = db
+      ? db.prepare("SELECT DISTINCT uid FROM sent WHERE date(ts / 1000, 'unixepoch', '+7 hours') = ?").all(_wibDay())
+      : [];
+    const sentSet = new Set(sentRows.map((r) => r.uid));
+    const missing = [...expected.keys()].filter((uid) => !sentSet.has(uid));
+    if (!missing.length) {
+      log.ok(tag, `sesi aktif, streak hari ini terkirim ke ${expected.size}/${expected.size} target`);
+      return { total: expected.size, sent: expected.size, missing: [] };
+    }
+    const names = missing.map((uid) => `@${String(expected.get(uid)).replace(/^@/, "") || uid}`).join(", ");
+    log.warn(tag, `sesi aktif, streak hari ini ${expected.size - missing.length}/${expected.size} target, belum: ${names}`);
+    const now = new Date();
+    const vparts = WIB.format(now).split(/[:\s]/);
+    const nowMin = (parseInt(vparts[0]) || 0) * 60 + (parseInt(vparts[1]) || 0);
+    const due = force || _times(bot).some((t) => {
+      const [th, tm] = t.split(":").map(Number);
+      return nowMin >= th * 60 + tm;
+    });
+    if (!due) {
+      log.info(tag, "jadwal hari ini belum tiba, tidak mengirim ulang");
+      return { total: expected.size, sent: expected.size - missing.length, missing };
+    }
+    log.info(tag, `mengirim ulang ke ${missing.length} target yang belum terkirim`);
+    const videos = _videos();
+    let first = true;
+    let resent = 0;
+    for (const uid of missing) {
+      if (!first && SEND_DELAY > 0) await _sleep(SEND_DELAY);
+      first = false;
+      const label = expected.get(uid) || uid;
+      try {
+        const convId = await _resolveConvId(bot, uid, undefined, state);
+        if (!convId) throw new Error("conversation id tidak ditemukan");
+        const result = await _deliver(bot, { uid, username: label }, convId, videos, { label });
+        if (result.ok) { resent++; log.ok(tag, `kirim ulang ke @${String(label).replace(/^@/, "")} berhasil`); }
+        else if (result.unconfirmed) log.warn(tag, `kirim ulang ke @${String(label).replace(/^@/, "")} belum terkonfirmasi`);
+        else if (result.skipped) log.info(tag, `@${String(label).replace(/^@/, "")} sudah tercatat hari ini`);
+        else log.warn(tag, `kirim ulang ke @${String(label).replace(/^@/, "")} gagal`);
+      } catch (e) {
+        log.error(tag, `kirim ulang ke @${String(label).replace(/^@/, "")} gagal: ${e.message || e}`);
+      }
+    }
+    return { total: expected.size, sent: expected.size - missing.length + resent, missing, resent };
+  } catch (e) {
+    log.warn(tag, `sesi bermasalah: ${e.message || e}`);
+    return { error: e.message || String(e) };
+  }
+}
+
 async function _loop(bot, state) {
   let lastSync = Date.now();
   let lastVerify = Date.now();
@@ -287,54 +346,7 @@ async function _loop(bot, state) {
     const verifyHours = Number(_cfg(bot).verifyHours ?? 3);
     if (verifyHours > 0 && Date.now() - lastVerify > verifyHours * 60 * 60 * 1000) {
       lastVerify = Date.now();
-      try {
-        const convs = typeof bot.getConversations === "function" ? await bot.getConversations() : [];
-        const expected = new Map();
-        for (const t of _targets(bot)) expected.set(t.uid, t.username || t.uid);
-        for (const t of loadStreakTargets()) if (!t.group) expected.set(t.uid, t.label || t.uid);
-        const db = _db(bot);
-        const sentRows = db
-          ? db.prepare("SELECT DISTINCT uid FROM sent WHERE date(ts / 1000, 'unixepoch', '+7 hours') = ?").all(_wibDay())
-          : [];
-        const sentSet = new Set(sentRows.map((r) => r.uid));
-        const missing = [...expected.keys()].filter((uid) => !sentSet.has(uid));
-        if (!missing.length) log.ok("verifikasi", `sesi aktif, streak hari ini terkirim ke ${expected.size}/${expected.size} target`);
-        else {
-          const names = missing.map((uid) => `@${String(expected.get(uid)).replace(/^@/, "") || uid}`).join(", ");
-          log.warn("verifikasi", `sesi aktif, streak hari ini ${expected.size - missing.length}/${expected.size} target, belum: ${names}`);
-          const vparts = WIB.format(now).split(/[:\s]/);
-          const nowMin = (parseInt(vparts[0]) || 0) * 60 + (parseInt(vparts[1]) || 0);
-          const due = _times(bot).some((t) => {
-            const [th, tm] = t.split(":").map(Number);
-            return nowMin >= th * 60 + tm;
-          });
-          if (!due) {
-            log.info("verifikasi", "jadwal hari ini belum tiba, tidak mengirim ulang");
-          } else {
-            log.info("verifikasi", `mengirim ulang ke ${missing.length} target yang belum terkirim`);
-            const videos = _videos();
-            let first = true;
-            for (const uid of missing) {
-              if (!first && SEND_DELAY > 0) await _sleep(SEND_DELAY);
-              first = false;
-              const label = expected.get(uid) || uid;
-              try {
-                const convId = await _resolveConvId(bot, uid, undefined, state);
-                if (!convId) throw new Error("conversation id tidak ditemukan");
-                const result = await _deliver(bot, { uid, username: label }, convId, videos, { label });
-                if (result.ok) log.ok("verifikasi", `kirim ulang ke @${String(label).replace(/^@/, "")} berhasil`);
-                else if (result.unconfirmed) log.warn("verifikasi", `kirim ulang ke @${String(label).replace(/^@/, "")} belum terkonfirmasi`);
-                else if (result.skipped) log.info("verifikasi", `@${String(label).replace(/^@/, "")} sudah tercatat hari ini`);
-                else log.warn("verifikasi", `kirim ulang ke @${String(label).replace(/^@/, "")} gagal`);
-              } catch (e) {
-                log.error("verifikasi", `kirim ulang ke @${String(label).replace(/^@/, "")} gagal: ${e.message || e}`);
-              }
-            }
-          }
-        }
-      } catch (e) {
-        log.warn("verifikasi", `sesi bermasalah: ${e.message || e}`);
-      }
+      await _checkStreak(bot, state);
     }
     const parts = WIB.format(now).split(/[:\s]/);
     const hh = parseInt(parts[0]) || 0;

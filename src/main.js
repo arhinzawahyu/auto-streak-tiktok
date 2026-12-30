@@ -7,7 +7,7 @@ import { lookupMany } from "./profile_lookup.js";
 import { StreakTiktokClient } from "./client.js";
 import { browserLogin } from "./browser_login.js";
 import { DEFAULTS, readSettings, writeSettings } from "./settings.js";
-import { _sendStreak } from "./plugins/scheduler.js";
+import { _sendStreak, _checkStreak } from "./plugins/scheduler.js";
 
 process.on("unhandledRejection", (e) => {
   log.warn("auto-streak-tiktok", `error tidak tertangani: ${e?.message || e}`);
@@ -65,6 +65,7 @@ const HELP_SECTIONS = [
   ]],
   ["TARGET & LAINNYA", [
     ["streak", "kirim manual ke semua target"],
+    ["cekstreak", "cek streak hari ini & kirim yang belum"],
     ["cari @nama1 @nama2 ...", "cek profil secara massal"],
     ["help", "tampilkan bantuan"],
     ["stop", "hentikan bot"],
@@ -237,6 +238,12 @@ async function _runAll() {
       if (!activeName) { log.warn("auto-streak-tiktok", "tidak ada sesi aktif"); continue; }
       try { await _sendStreak(botInstances[activeName]); }
       catch (e) { log.error("auto-streak-tiktok", `streak gagal: ${e.message || e}`); }
+    } else if (c === "cekstreak") {
+      const activeName = Object.keys(botInstances).find((n) => !_done.has(n));
+      if (!activeName) { log.warn("auto-streak-tiktok", "tidak ada sesi aktif"); continue; }
+      log.info("auto-streak-tiktok", "mengecek streak hari ini...");
+      try { await _checkStreak(botInstances[activeName], undefined, { force: true, tag: "cekstreak" }); }
+      catch (e) { log.error("auto-streak-tiktok", `cekstreak gagal: ${e.message || e}`); }
     } else if (c === "cari" || c === "lookup") {
       const names = rest.flatMap((x) => String(x).split(",")).map((x) => x.trim()).filter(Boolean);
       if (!names.length) { log.warn("auto-streak-tiktok", "usage: cari @nama1 @nama2 ..."); continue; }
