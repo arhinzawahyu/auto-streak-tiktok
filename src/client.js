@@ -1096,18 +1096,22 @@ export class StreakTiktokClient {
         }
         const decompressed = StreakTiktokClient._decompressLz4Frame(raw);
         const searchEcho = decompressed || raw;
-        const mEcho = searchEcho.toString("latin1").match(/s:client_message_id\x12\x24([0-9a-f\-]{36})/);
+        const echoLatin = searchEcho.toString("latin1");
+        let uuid = "";
+        const pending = Object.keys(this._sentEcho);
+        for (const id of pending) {
+          if (echoLatin.includes(id)) { uuid = id; break; }
+        }
+        if (!uuid) {
+          const mEcho = echoLatin.match(/s:client_message_id\x12\x24([0-9a-f\-]{36})/);
+          if (mEcho && mEcho[1] in this._sentEcho) uuid = mEcho[1];
+        }
         let isEcho = false;
-        if (mEcho) {
-          const uuid = mEcho[1];
-          if (uuid in this._sentEcho) {
-            isEcho = true;
-            const echoMsg = this._parse(raw, decompressed, true);
-            if (echoMsg && echoMsg.msg_id) {
-              this._sentEcho[uuid].msg_id = parseInt(echoMsg.msg_id);
-              this._sentEcho[uuid].msg_type = echoMsg.msg_type;
-            }
-          }
+        if (uuid) {
+          isEcho = true;
+          const echoMsg = this._parse(raw, decompressed, true);
+          this._sentEcho[uuid].msg_id = (echoMsg && parseInt(echoMsg.msg_id)) || Date.now();
+          if (echoMsg && echoMsg.msg_type) this._sentEcho[uuid].msg_type = echoMsg.msg_type;
         }
         const rxn = decompressed ? StreakTiktokClient._parseReaction(decompressed) : null;
         if (rxn && rxn.sender_id !== this._ownUserId) {
