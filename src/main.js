@@ -28,6 +28,7 @@ function _input(hooks = {}) {
 }
 
 const _parseTimes = (v) => String(v || "").split(",").map((t) => t.trim()).filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
+const _wibClock = () => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date());
 const _settingsText = (s) => {
   const v = { ...DEFAULTS, ...readSettings(s) };
   return v.times.join(", ");
@@ -41,6 +42,7 @@ const COMMANDS = [
   "  remove <username>            hapus sesi",
   "  settings [username] [HH:MM]  atur jadwal WIB",
   "  jam [HH:MM]                  alias cepat jadwal",
+  "  cek                          lihat jam sekarang dan jadwal",
   "  streak                       kirim manual ke semua target sekarang",
   "  cari @nama1 @nama2 ...       cek profil secara massal",
   "  help                         tampilkan bantuan",
@@ -151,6 +153,11 @@ async function _runAll() {
     } else if (c === "remove") {
       if (!rest[0]) { log.warn("auto-streak-tiktok", "usage: remove <username>"); continue; }
       await _removeSession(rest[0]).catch((e) => log.error("auto-streak-tiktok", e.message));
+    } else if (c === "cek" || c === "status") {
+      const sessionsNow = listSessions();
+      log.info("auto-streak-tiktok", `jam sekarang: ${_wibClock()} WIB`);
+      if (!sessionsNow.length) log.warn("auto-streak-tiktok", "belum ada sesi");
+      for (const s of sessionsNow) log.info("auto-streak-tiktok", `  ${s}: jadwal ${_settingsText(s)} WIB`);
     } else if (c === "settings" || c === "jam") {
       let [target, times] = rest;
       // dukung `settings 10:00` jika hanya ada satu sesi
@@ -160,6 +167,7 @@ async function _runAll() {
       }
       if (!target) {
         const sessionsNow = listSessions();
+        log.info("auto-streak-tiktok", `jam sekarang: ${_wibClock()} WIB`);
         if (!sessionsNow.length) log.warn("auto-streak-tiktok", "belum ada sesi");
         for (const s of sessionsNow) log.info("auto-streak-tiktok", `  ${s}: ${_settingsText(s)} WIB`);
         log.info("auto-streak-tiktok", "contoh: settings 10:00   atau   settings <username> 10:00");
