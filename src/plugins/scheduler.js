@@ -272,11 +272,21 @@ async function _sync(bot) {
 
 async function _loop(bot, state) {
   let lastSync = Date.now();
+  let lastVerify = Date.now();
   while (true) {
     const now = new Date();
     if (Date.now() - lastSync > 10 * 60 * 1000) {
       lastSync = Date.now();
       await _sync(bot).catch((e) => log.error("scheduler", `sinkronisasi: ${e.message || e}`));
+    }
+    if (Date.now() - lastVerify > 3 * 60 * 60 * 1000) {
+      lastVerify = Date.now();
+      try {
+        const convs = typeof bot.getConversations === "function" ? await bot.getConversations() : [];
+        log.ok("verifikasi", `sesi aktif, ${convs.length} percakapan terbaca`);
+      } catch (e) {
+        log.warn("verifikasi", `sesi bermasalah: ${e.message || e}`);
+      }
     }
     const parts = WIB.format(now).split(/[:\s]/);
     const hh = parseInt(parts[0]) || 0;
