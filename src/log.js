@@ -20,6 +20,8 @@ const _clearLine = () => {
   if (process.stdout.isTTY && !process.env.NO_COLOR) process.stdout.write("\r\x1b[2K");
 };
 
+export const style = { reset: _R, dim: _DIM, cyan: _CYAN, green: _GREEN, yellow: _YELLOW, red: _RED, bold: _BOLD };
+export function line(text) { _clearLine(); console.log(text); }
 export function info(tag, msg) { _clearLine(); console.log(`${_tag(_CYAN, tag)} ${msg}`); }
 export function ok(tag, msg) { _clearLine(); console.log(`${_tag(_GREEN, tag)} ${_GREEN}${msg}${_R}`); }
 export function warn(tag, msg) { _clearLine(); console.log(`${_tag(_YELLOW, tag)} ${_YELLOW}${msg}${_R}`); }

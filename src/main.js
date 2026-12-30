@@ -38,23 +38,43 @@ const _settingsText = (s) => {
   const vh = _verifyHours(s);
   return `${v.times.join(", ") || "-"} WIB | verifikasi ${vh > 0 ? `tiap ${vh} jam` : "nonaktif"}`;
 };
-const COMMANDS = [
-  "Perintah konsol:",
-  "  login [nama]                 login QR",
-  "  list                         lihat sesi",
-  "  start [username]             jalankan sesi",
-  "  close [username]             tutup sesi",
-  "  remove <username>            hapus sesi",
-  "  settings [username] [HH:MM]  atur jadwal WIB",
-  "  jam [HH:MM]                  alias cepat jadwal",
-  "  cek                          lihat jam sekarang dan jadwal",
-  "  verifikasi [jam]             atur pengecekan otomatis (0 = mati)",
-  "  streak                       kirim manual ke semua target sekarang",
-  "  cari @nama1 @nama2 ...       cek profil secara massal",
-  "  help                         tampilkan bantuan",
-  "  stop                         hentikan bot",
-].join("\n");
-const _showHelp = () => { for (const line of COMMANDS.split("\n")) log.info("auto-streak-tiktok", line); };
+const HELP_SECTIONS = [
+  ["SESI", [
+    ["login [nama]", "login QR"],
+    ["list", "lihat daftar sesi"],
+    ["start [username]", "jalankan sesi"],
+    ["close [username]", "tutup sesi"],
+    ["remove <username>", "hapus sesi"],
+  ]],
+  ["JADWAL & VERIFIKASI", [
+    ["jam [HH:MM]", "atur jam kirim (WIB)"],
+    ["settings [user] [HH:MM]", "atur jadwal sesi"],
+    ["verifikasi [jam]", "cek otomatis tiap N jam"],
+    ["cek", "lihat jam sekarang & jadwal"],
+  ]],
+  ["TARGET & LAINNYA", [
+    ["streak", "kirim manual ke semua target"],
+    ["cari @nama1 @nama2 ...", "cek profil secara massal"],
+    ["help", "tampilkan bantuan"],
+    ["stop", "hentikan bot"],
+  ]],
+];
+const _showHelp = () => {
+  const s = log.style;
+  const width = 58;
+  log.line("");
+  log.line(`  ${s.bold}${s.cyan}AUTO STREAK TIKTOK${s.reset} ${s.dim}konsol${s.reset}`);
+  log.line(`  ${s.dim}${"─".repeat(width)}${s.reset}`);
+  for (const [title, items] of HELP_SECTIONS) {
+    log.line(`  ${s.bold}${s.yellow}${title}${s.reset}`);
+    for (const [cmd, desc] of items) {
+      log.line(`    ${s.green}${cmd.padEnd(26)}${s.reset} ${desc}`);
+    }
+    log.line("");
+  }
+  log.line(`  ${s.dim}${"─".repeat(width)}${s.reset}`);
+  log.line("");
+};
 
 async function _runAll() {
   const bots = {};
@@ -230,7 +250,6 @@ async function _runAll() {
       break;
     } else if (c) {
       log.warn("auto-streak-tiktok", `perintah tidak dikenal: ${c}`);
-      _showHelp();
     }
   }
   rl.close();
