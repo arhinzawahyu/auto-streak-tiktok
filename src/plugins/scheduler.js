@@ -302,6 +302,35 @@ async function _loop(bot, state) {
         else {
           const names = missing.map((uid) => `@${String(expected.get(uid)).replace(/^@/, "") || uid}`).join(", ");
           log.warn("verifikasi", `sesi aktif, streak hari ini ${expected.size - missing.length}/${expected.size} target, belum: ${names}`);
+          const vparts = WIB.format(now).split(/[:\s]/);
+          const nowMin = (parseInt(vparts[0]) || 0) * 60 + (parseInt(vparts[1]) || 0);
+          const due = _times(bot).some((t) => {
+            const [th, tm] = t.split(":").map(Number);
+            return nowMin >= th * 60 + tm;
+          });
+          if (!due) {
+            log.info("verifikasi", "jadwal hari ini belum tiba, tidak mengirim ulang");
+          } else {
+            log.info("verifikasi", `mengirim ulang ke ${missing.length} target yang belum terkirim`);
+            const videos = _videos();
+            let first = true;
+            for (const uid of missing) {
+              if (!first && SEND_DELAY > 0) await _sleep(SEND_DELAY);
+              first = false;
+              const label = expected.get(uid) || uid;
+              try {
+                const convId = await _resolveConvId(bot, uid, undefined, state);
+                if (!convId) throw new Error("conversation id tidak ditemukan");
+                const result = await _deliver(bot, { uid, username: label }, convId, videos, { label });
+                if (result.ok) log.ok("verifikasi", `kirim ulang ke @${String(label).replace(/^@/, "")} berhasil`);
+                else if (result.unconfirmed) log.warn("verifikasi", `kirim ulang ke @${String(label).replace(/^@/, "")} belum terkonfirmasi`);
+                else if (result.skipped) log.info("verifikasi", `@${String(label).replace(/^@/, "")} sudah tercatat hari ini`);
+                else log.warn("verifikasi", `kirim ulang ke @${String(label).replace(/^@/, "")} gagal`);
+              } catch (e) {
+                log.error("verifikasi", `kirim ulang ke @${String(label).replace(/^@/, "")} gagal: ${e.message || e}`);
+              }
+            }
+          }
         }
       } catch (e) {
         log.warn("verifikasi", `sesi bermasalah: ${e.message || e}`);
