@@ -27,7 +27,13 @@ function _input(hooks = {}) {
   return { rl, next, ask: async (q) => { if (q) process.stdout.write(q); return next(); } };
 }
 
-const _parseTimes = (v) => String(v || "").split(",").map((t) => t.trim()).filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
+const _parseTimes = (v) => String(v || "").split(",").map((t) => {
+  const m = t.trim().replace(".", ":").match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return "";
+  const hh = Number(m[1]), mm = Number(m[2]);
+  if (hh > 23 || mm > 59) return "";
+  return `${String(hh).padStart(2, "0")}:${m[2]}`;
+}).filter(Boolean);
 const _wibClock = () => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date());
 const _verifyHours = (s) => {
   const v = Number(Object.assign({ ...DEFAULTS }, readSettings(s)).verifyHours ?? 3);
@@ -48,6 +54,7 @@ const HELP_SECTIONS = [
   ]],
   ["JADWAL & VERIFIKASI", [
     ["jam [HH:MM]", "atur jam kirim (WIB)"],
+    ["set [HH:MM]", "alias jam"],
     ["settings [user] [HH:MM]", "atur jadwal sesi"],
     ["verifikasi [jam]", "cek otomatis tiap N jam"],
     ["cek", "lihat jam sekarang & jadwal"],
@@ -200,10 +207,10 @@ async function _runAll() {
       if (!Number.isFinite(hours) || hours < 0) { log.warn("auto-streak-tiktok", "contoh: verifikasi 2 (tiap 2 jam) atau verifikasi 0 (mati)"); continue; }
       writeSettings(target, { ...readSettings(target), verifyHours: hours });
       log.ok("auto-streak-tiktok", hours > 0 ? `verifikasi ${target} diset tiap ${hours} jam` : `verifikasi ${target} dinonaktifkan`);
-    } else if (c === "settings" || c === "jam") {
+    } else if (c === "settings" || c === "jam" || c === "set") {
       let [target, times] = rest;
       // dukung `settings 10:00` jika hanya ada satu sesi
-      if (target && !listSessions().includes(target) && /^\d{1,2}:\d{2}/.test(target) && !times) {
+      if (target && !listSessions().includes(target) && /^\d{1,2}[:.]\d{2}/.test(target) && !times) {
         const sessionsNow = listSessions();
         if (sessionsNow.length === 1) { times = target; target = sessionsNow[0]; }
       }

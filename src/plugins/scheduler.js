@@ -263,11 +263,16 @@ export async function onMessage(bot, msg) {
   }
 }
 
+const _lastSyncLog = new Map();
 async function _sync(bot) {
   if (typeof bot.getConversations !== "function") return;
   const conversations = await bot.getConversations();
   const n = syncRecipients(bot, conversations);
-  log.info("scheduler", `sinkronisasi: ${n} chat 1-on-1 dengan persetujuan`);
+  const key = bot?._activeSession || "";
+  if (_lastSyncLog.get(key) !== n) {
+    _lastSyncLog.set(key, n);
+    log.info("scheduler", `sinkronisasi: ${n} chat 1-on-1 dengan persetujuan`);
+  }
 }
 
 async function _loop(bot, state) {
@@ -284,14 +289,20 @@ async function _loop(bot, state) {
       lastVerify = Date.now();
       try {
         const convs = typeof bot.getConversations === "function" ? await bot.getConversations() : [];
-        const expected = new Set(_targets(bot).map((t) => t.uid));
-        for (const t of loadStreakTargets()) if (!t.group) expected.add(t.uid);
+        const expected = new Map();
+        for (const t of _targets(bot)) expected.set(t.uid, t.username || t.uid);
+        for (const t of loadStreakTargets()) if (!t.group) expected.set(t.uid, t.label || t.uid);
         const db = _db(bot);
-        const sent = db
-          ? db.prepare("SELECT COUNT(DISTINCT uid) c FROM sent WHERE date(ts / 1000, 'unixepoch', '+7 hours') = ?").get(_wibDay()).c
-          : 0;
-        if (sent >= expected.size) log.ok("verifikasi", `sesi aktif, streak hari ini terkirim ke ${sent}/${expected.size} target`);
-        else log.warn("verifikasi", `sesi aktif, streak hari ini baru ${sent}/${expected.size} target`);
+        const sentRows = db
+          ? db.prepare("SELECT DISTINCT uid FROM sent WHERE date(ts / 1000, 'unixepoch', '+7 hours') = ?").all(_wibDay())
+          : [];
+        const sentSet = new Set(sentRows.map((r) => r.uid));
+        const missing = [...expected.keys()].filter((uid) => !sentSet.has(uid));
+        if (!missing.length) log.ok("verifikasi", `sesi aktif, streak hari ini terkirim ke ${expected.size}/${expected.size} target`);
+        else {
+          const names = missing.map((uid) => `@${String(expected.get(uid)).replace(/^@/, "") || uid}`).join(", ");
+          log.warn("verifikasi", `sesi aktif, streak hari ini ${expected.size - missing.length}/${expected.size} target, belum: ${names}`);
+        }
       } catch (e) {
         log.warn("verifikasi", `sesi bermasalah: ${e.message || e}`);
       }
