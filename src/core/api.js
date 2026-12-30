@@ -94,7 +94,9 @@ export async function getItemDetail(itemId, cookies = null, ownUserId = null) {
       "Cookie": _cookieStr(cookies),
     },
   });
-  return await res.json();
+  const text = await res.text();
+  try { return JSON.parse(text); }
+  catch { throw new Error(`respons metadata bukan JSON (${res.status}): ${text.slice(0, 80).trim() || "kosong"}`); }
 }
 
 function _pbStr(field, s) {

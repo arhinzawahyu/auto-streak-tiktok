@@ -350,8 +350,14 @@ export class StreakTiktokClient {
   }
 
   async getItem(itemId) {
-    try { return await getItemDetail(itemId, this._cookies, this._ownUserId); }
-    catch (e) { _log.error("auto-streak-tiktok", `error obteniendo video ${itemId}: ${e}`); }
+    this._itemCache ||= new Map();
+    const cached = this._itemCache.get(itemId);
+    if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.data;
+    try {
+      const data = await getItemDetail(itemId, this._cookies, this._ownUserId);
+      if (data?.itemInfo?.itemStruct?.id) this._itemCache.set(itemId, { data, ts: Date.now() });
+      return data;
+    } catch (e) { _log.error("auto-streak-tiktok", `gagal mengambil metadata video ${itemId}: ${e.message || e}`); }
     return null;
   }
 

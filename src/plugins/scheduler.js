@@ -27,10 +27,10 @@ const _times = (bot) => {
   return Array.isArray(t) ? t.slice(0, 1) : TIMES;
 };
 
-let CONFIRM_WAIT = 3000;
+let CONFIRM_WAIT = 8000;
 const SEND_TIMEOUT = 15000;
 const CONFIRM_POLL_INTERVAL = 50;
-let SEND_DELAY = 1500;
+let SEND_DELAY = 3000;
 
 const STATE = Symbol.for("autostreak.scheduler.state");
 
